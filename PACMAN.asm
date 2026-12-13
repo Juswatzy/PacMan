@@ -6,10 +6,10 @@
 ;           tlink /v pacman.obj
 ;           pacman
 ;
-;  Maze     : the original Pac-Man maze, 28 x 31 tiles.
+;  Maze     : a shortened Pac-Man maze, 23 x 24 tiles (6x6 px tiles).
 ;             Mode 13h has only 200 pixel rows, so a tile is 6x6 pixels
 ;             (168 x 186 px) instead of 8x8 (which would need 248 rows).
-;  Screen   : maze on the left (x=16,y=7), status panel on the right.
+;  Screen   : maze on the left (x=27,y=28), status panel on the right.
 ;  Dirs     : 0=Right 1=Down 2=Left 3=Up     (reverse = dir XOR 2)
 ;
 ;  To pass a level: eat EVERY pellet (. and o), collect the 3 keys (K),
@@ -19,17 +19,18 @@
 .STACK 200h
 JUMPS                       ; let TASM auto-extend out-of-range jumps
 
-MAPW    EQU 28
-MAPH    EQU 31
-MAPSZ   EQU 868
+MAPW    EQU 23
+MAPH    EQU 24
+MAPSZ   EQU 552
 TS      EQU 6               ; tile size in pixels
-XOFF    EQU 16              ; maze origin on screen
-YOFF    EQU 7
+XOFF    EQU 27              ; maze origin on screen
+YOFF    EQU 28
 VSEG    EQU 0A000h
 GTICK   EQU 3               ; BIOS ticks (55 ms) per game tick
 FRZT    EQU 30              ; freeze duration in game ticks (~5 s)
 REST    EQU 1               ; music: silent note
 MEND    EQU 0FFFFh          ; music: end of tune (loops)
+                            ; a 0 divisor ends a ONE-SHOT tune (musIntro) and chains to mnext
 ; PIT divisors (1193180 / frequency)
 N_E4  EQU 7232
 N_F4  EQU 6838
@@ -94,6 +95,7 @@ musicon db 0
 mdur    db 1                ; BIOS ticks left on the current music note
 mptr    dw 0
 mstart  dw 0
+mnext   dw 0                ; tune to chain to when a one-shot tune ends (0 = none)
 lasttick dw 0
 hudflag db 0
 pausereq db 0
@@ -132,6 +134,7 @@ sHigh   db "HIGH SCORE ",0
 sYour   db "YOUR SCORE ",0
 sLevel  db "LEVEL ",0
 sPaused db "PAUSED",0
+sReady  db "READY!",0
 sClear  db "LEVEL CLEAR! +500",0
 sWin    db "YOU ESCAPED!",0
 sOver   db "GAME  OVER",0
@@ -194,6 +197,50 @@ musMenu dw N_C5,2,N_E5,2,N_G5,2,N_E5,2
         dw N_C6,6,REST,2
         dw MEND
 
+; ---- Intro jingle: plays ONCE at the start of every round, then musGame loops --
+; Rhythm follows the reference sample: 3 phrases (~1.06 s each = 19.2 BIOS ticks),
+; fast 16th/8th-note hops, answer notes in the rests, 3-note runs at the end.
+; 1 duration unit = 1 BIOS tick = 54.925 ms.  Divisor = 1193182 / frequency.
+; The tune is monophonic (PC speaker): the reference's bass voice is played as short
+; 'answer' notes in the melody's rests.  Total 59 ticks = 3.24 s.  Ends with 0.
+; ---- Phrase 1 - A minor: rising arpeggio, bass answer in the rests
+musIntro dw  2712,2   ; A4    440.0 Hz  (2 ticks = 109.9 ms)
+         dw  1810,3   ; E5    659.3 Hz  (3 ticks = 164.8 ms)
+         dw  1356,2   ; A5    880.0 Hz  (2 ticks = 109.9 ms)
+         dw  1140,3   ; C6   1046.5 Hz  (3 ticks = 164.8 ms)
+         dw  1208,1   ; B5    987.8 Hz  (1 tick =  54.9 ms)
+         dw  1437,1   ; G#5   830.6 Hz  (1 tick =  54.9 ms)
+         dw  5424,2   ; A3    220.0 Hz  (2 ticks = 109.9 ms)
+         dw  1810,3   ; E5    659.3 Hz  (3 ticks = 164.8 ms)
+         dw  3620,2   ; E4    329.6 Hz  (2 ticks = 109.9 ms)
+; ---- Phrase 2 - answer a minor third up (C major), same rhythm
+         dw  2280,2   ; C5    523.3 Hz  (2 ticks = 109.9 ms)
+         dw  1522,3   ; G5    784.0 Hz  (3 ticks = 164.8 ms)
+         dw  1140,2   ; C6   1046.5 Hz  (2 ticks = 109.9 ms)
+         dw  1016,3   ; D6   1174.7 Hz  (3 ticks = 164.8 ms)
+         dw  1140,1   ; C6   1046.5 Hz  (1 tick =  54.9 ms)
+         dw  1356,1   ; A5    880.0 Hz  (1 tick =  54.9 ms)
+         dw  4561,2   ; C4    261.6 Hz  (2 ticks = 109.9 ms)
+         dw  1522,3   ; G5    784.0 Hz  (3 ticks = 164.8 ms)
+         dw  3044,2   ; G4    392.0 Hz  (2 ticks = 109.9 ms)
+; ---- Phrase 3 - three 16th-note runs (note,note,note,rest), then cadence
+         dw  2712,1   ; A4    440.0 Hz  (1 tick =  54.9 ms)
+         dw  2416,1   ; B4    493.9 Hz  (1 tick =  54.9 ms)
+         dw  2280,1   ; C5    523.3 Hz  (1 tick =  54.9 ms)
+         dw  REST,2   ; rest              (2 ticks = 109.9 ms)
+         dw  2032,1   ; D5    587.3 Hz  (1 tick =  54.9 ms)
+         dw  1810,1   ; E5    659.3 Hz  (1 tick =  54.9 ms)
+         dw  1708,1   ; F5    698.5 Hz  (1 tick =  54.9 ms)
+         dw  REST,2   ; rest              (2 ticks = 109.9 ms)
+         dw  1810,1   ; E5    659.3 Hz  (1 tick =  54.9 ms)
+         dw  1708,1   ; F5    698.5 Hz  (1 tick =  54.9 ms)
+         dw  1437,1   ; G#5   830.6 Hz  (1 tick =  54.9 ms)
+         dw  REST,1   ; rest              (1 tick =  54.9 ms)
+         dw  1356,3   ; A5    880.0 Hz  (3 ticks = 164.8 ms)
+         dw  2712,3   ; A4    440.0 Hz  (3 ticks = 164.8 ms)
+         dw  REST,1   ; rest              (1 tick =  54.9 ms)
+         dw 0                 ; end of one-shot tune: engine chains to musGame
+
 ; ---- Retro Pac-Man-style gameplay music ----
 musGame dw N_C5,1,N_G5,1,N_E5,1,N_G5,1
         dw N_C5,1,N_G5,1,N_E5,1,REST,1
@@ -232,56 +279,49 @@ pmask  db 011110b,100001b,100001b,100001b,100001b,011110b
 omask  db 000000b,001100b,011110b,011110b,001100b,000000b
 emask  db 111111b,100001b,100001b,100001b,100001b,111111b
 
-; ---- the original Pac-Man maze (28 x 31) ------------------------------------
+; ---- the Pac-Man maze, shortened to 23 x 24 (same 6x6 tiles) ------------------------------------
 ; # wall  . pellet  o freeze pellet  (space) empty path
 ; H ghost-house floor (ghosts only)  - ghost-house door (ghosts only)
-basemap db "############################"
-        db "#............##............#"
-        db "#.####.#####.##.#####.####.#"
-        db "#o####.#####.##.#####.####o#"
-        db "#.####.#####.##.#####.####.#"
-        db "#..........................#"
-        db "#.####.##.########.##.####.#"
-        db "#.####.##.########.##.####.#"
-        db "#......##....##....##......#"
-        db "######.##### ## #####.######"
-        db "######.##### ## #####.######"
-        db "######.##          ##.######"
-        db "######.## ###--### ##.######"
-        db "######.## #HHHHHH# ##.######"
-        db "      .   #HHHHHH#   .      "
-        db "######.## #HHHHHH# ##.######"
-        db "######.## ######## ##.######"
-        db "######.##          ##.######"
-        db "######.## ######## ##.######"
-        db "######.## ######## ##.######"
-        db "#............##............#"
-        db "#.####.#####.##.#####.####.#"
-        db "#.####.#####.##.#####.####.#"
-        db "#o..##.......  .......##..o#"
-        db "###.##.##.########.##.##.###"
-        db "###.##.##.########.##.##.###"
-        db "#......##....##....##......#"
-        db "#.##########.##.##########.#"
-        db "#.##########.##.##########.#"
-        db "#..........................#"
-        db "############################"
+basemap db "#######################"
+        db "#..........#..........#"
+        db "#.###.####.#.####.###.#"
+        db "#o###.####.#.####.###o#"
+        db "#.....................#"
+        db "#.###.#.#######.#.###.#"
+        db "#.....#....#....#.....#"
+        db "#####.#### # ####.#####"
+        db "#####.#         #.#####"
+        db "#####.# ###-### #.#####"
+        db "#####.# #HHHHH# #.#####"
+        db "     .  #HHHHH#  .     "
+        db "#####.# #HHHHH# #.#####"
+        db "#####.# ####### #.#####"
+        db "#####.#         #.#####"
+        db "#####.# ####### #.#####"
+        db "#..........#..........#"
+        db "#.###.####.#.####.###.#"
+        db "#o..#...... ......#..o#"
+        db "###.#.#.#######.#.#.###"
+        db "#.....#....#....#.....#"
+        db "#.########.#.########.#"
+        db "#.....................#"
+        db "#######################"
 
 ; ---- per-level items: x,y,char ... 0FFh -------------------------------------
 ; P start  R/W/B ghost (corridor)  w/b ghost inside house  K key  E exit
 ; T portal pair  .  (turns a freeze pellet into a normal pellet)
 itemtab dw items1,items2,items3,items4
-items1  db 13,23,'P', 13,11,'R'
-        db 12,10,'K', 9,18,'K', 18,15,'K', 13,17,'E', 0FFh
-items2  db 13,23,'P', 13,11,'R', 12,14,'w'
-        db 12,10,'K', 9,18,'K', 18,15,'K', 13,17,'E'
-        db 9,11,'T', 18,19,'T', 0FFh
-items3  db 13,23,'P', 13,11,'R', 12,14,'w', 15,14,'b'
-        db 12,10,'K', 9,18,'K', 18,15,'K', 13,17,'E'
-        db 9,11,'T', 18,19,'T', 0FFh
-items4  db 13,23,'P', 13,11,'R', 12,14,'w', 15,14,'b'
-        db 12,10,'K', 9,18,'K', 18,15,'K', 13,17,'E'
-        db 9,11,'T', 18,19,'T', 1,3,'.', 26,3,'.', 0FFh
+items1  db 11,18,'P', 11,8,'R'
+        db 10,7,'K', 7,15,'K', 15,12,'K', 11,14,'E', 0FFh
+items2  db 11,18,'P', 11,8,'R', 10,11,'w'
+        db 10,7,'K', 7,15,'K', 15,12,'K', 11,14,'E'
+        db 7,8,'T', 15,15,'T', 0FFh
+items3  db 11,18,'P', 11,8,'R', 10,11,'w', 12,11,'b'
+        db 10,7,'K', 7,15,'K', 15,12,'K', 11,14,'E'
+        db 7,8,'T', 15,15,'T', 0FFh
+items4  db 11,18,'P', 11,8,'R', 10,11,'w', 12,11,'b'
+        db 10,7,'K', 7,15,'K', 15,12,'K', 11,14,'E'
+        db 7,8,'T', 15,15,'T', 1,3,'.', 21,3,'.', 0FFh
 
 ; ============================================================================
 .CODE
@@ -670,10 +710,18 @@ mt_m:   cmp musicon,0
         dec mdur
         jnz mt_d
         mov si,mptr
-        lodsw
+mt_f:   lodsw                   ; next divisor
         cmp ax,MEND
-        jne mt_n
-        mov si,mstart           ; loop the tune
+        je  mt_lp               ; MEND = loop this tune
+        or  ax,ax
+        jnz mt_n                ; ordinary note, or REST
+        mov si,mnext            ; 0 = one-shot tune finished -> chain
+        or  si,si
+        jz  mt_lp               ; nothing chained: behave like MEND
+        mov mstart,si           ; chained tune becomes the looping tune
+        mov mnext,0
+        jmp mt_f                ; fetch its first note on this same tick
+mt_lp:  mov si,mstart           ; loop the tune
         lodsw
 mt_n:   mov bx,ax
         lodsw
@@ -707,14 +755,41 @@ mpoll_x:pop dx
         ret
 musicpoll endp
 
-startmusic proc                 ; AX -> tune
+startmusic proc                 ; AX -> tune (loops until stopmusic)
         mov mstart,ax
+        mov mnext,0
         mov mptr,ax
         mov mdur,1
         mov sndcnt,0
         mov musicon,1
         ret
 startmusic endp
+
+playintro proc                  ; one-shot intro jingle, then musGame loops
+        push ax
+        push bx
+        push dx
+        push si
+        mov dh,14               ; "READY!" under the ghost house
+        mov dl,9
+        mov bl,14
+        mov si,offset sReady
+        call printat
+        call flushkb
+        mov ax,offset musIntro
+        call startmusic         ; mnext = 0 here
+        mov mnext,offset musGame ; when musIntro hits its 0, musGame takes over
+pi_w:   call musicpoll          ; the game waits while the jingle plays
+        cmp mnext,0             ; engine clears mnext at the hand-over
+        jne pi_w
+        call flushkb            ; drop keys typed during the jingle
+        call redrawscreen       ; erase READY!
+        pop si
+        pop dx
+        pop bx
+        pop ax
+        ret
+playintro endp
 
 stopmusic proc
         push ax
@@ -1692,8 +1767,8 @@ dopause proc
         mov musicon,0
         mov sndcnt,0
         call nosound
-        mov dh,15
-        mov dl,10
+        mov dh,14
+        mov dl,9
         mov bl,15
         mov si,offset sPaused
         call printat
@@ -1816,8 +1891,7 @@ playgame proc                   ; AL = 0 game over, 1 won, 2 quit
 pg1:    call levelintro
         call loadlevel
         call redrawscreen
-        mov ax,offset musGame   ; same background music on every level
-        call startmusic
+        call playintro          ; every round: intro once, then musGame loops
         call runlevel
         cmp al,1
         je  pg2
